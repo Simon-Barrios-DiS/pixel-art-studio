@@ -1,0 +1,52 @@
+{
+  "name": "pixel-art-studio",
+  "version": "0.1.0",
+  "description": "Aplicación de escritorio: extrae una paleta de 16 colores de una foto y dibuja en una cuadrícula de tamaño variable.",
+  "main": "./out/main/index.js",
+  "author": "Pixel Art Studio",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "package": "electron-vite build && electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.pixelart.studio",
+    "productName": "Pixel Art Studio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

@@ -6,6 +6,8 @@ Aplicación de **escritorio** (Windows) para:
 - Dibujar sobre una **cuadrícula de tamaño variable** (4×4 hasta 128×128).
 - Generar un **boceto automático** desde la foto y retocarlo a mano.
 - **Tijeras** estilo Paint: recortar un fragmento (cuadrado o forma abstracta) y moverlo por separado.
+- **Planillas reutilizables**: guarda un boceto y cárgalo como base para otras fotos.
+- **Paleta completable**: si la foto da menos de 16 colores, añade los que falten.
 - **Margen decorativo** fuera de la cuadrícula: se guarda en el proyecto pero **no se exporta**.
 - **Editar cada color** de la paleta, con tonos similares de la foto y un tono medio calculado.
 - **Exportar** el resultado como PNG (con diálogo nativo "Guardar como…").
@@ -90,6 +92,15 @@ Cuando el fragmento se coloca sobre dibujo ya existente, eliges quién manda con
 - Al exportar, ese margen **se recorta y desaparece**; la interfaz lo indica con el recuadro punteado y el aviso amarillo.
 - Al cambiar el tamaño de la cuadrícula o el margen, el contenido del margen se reinicia (solo se conserva la zona interior).
 
+### Planillas personalizadas
+- En la sección **Planillas**, escribe un nombre y pulsa **"Guardar dibujo como planilla"**.
+- Se guarda la zona interior de la cuadrícula (sin el margen decorativo), junto con el tamaño y la paleta usada.
+- La biblioteca se guarda en disco, en `%APPDATA%\Pixel Art Studio\templates.json`, y persiste entre sesiones.
+- **Cargar** una planilla reemplaza el dibujo actual y ajusta la cuadrícula a su tamaño. La carga se puede deshacer.
+- Los colores de la planilla se **adaptan a la paleta actual**: cada color se sustituye por el más cercano en Lab, para que la planilla funcione con fotos distintas.
+- Si la planilla tiene el mismo tamaño que la cuadrícula actual, se conserva el contenido del margen; si cambia el tamaño, el margen se reinicia.
+- El botón **×** elimina una planilla de la biblioteca (pide confirmación).
+
 ### Reemplazar colores de la paleta desde la foto
 - La **foto original** queda siempre visible en la barra lateral y es **clicable**.
 - Selecciona un color de la paleta, pulsa **"Reemplazar color desde la foto"** y haz clic sobre la foto: ese píxel sustituye el color seleccionado. Todos los píxeles que lo usaban se actualizan.
@@ -102,6 +113,12 @@ Cuando el fragmento se coloca sobre dibujo ya existente, eliges quién manda con
   - pulsar el **punto medio**: el promedio RGB de esos tonos similares, calculado a partir de sus valores hexadecimales.
 - El cambio se aplica a toda la obra (los píxeles que usaban ese índice) y es **reversible con Deshacer**.
 - Si la paleta está ordenada por **Hex**, al cambiar un color se reordena y los píxeles se remapean para que el dibujo no cambie.
+
+### Completar la paleta hasta 16
+- Si la foto no usó 16 colores (por ejemplo, quedó en 13), verás el botón **"Añadir color"** y el contador `13/16`.
+- Cada pulsación añade un color nuevo, lo deja seleccionado y lo ordena según el modo activo (lógico o hex).
+- Edítalo enseguida con el **selector nativo**, el campo **hex**, un **tono similar** o el **punto medio**.
+- Añadir colores es reversible con **Deshacer** y se detiene al llegar a 16.
 
 ### Orden de la paleta
 - **Lógico**: agrupa grises y matices.
@@ -124,8 +141,8 @@ Cuando el fragmento se coloca sobre dibujo ya existente, eliges quién manda con
 
 ```
 src/
-  main/index.ts          Proceso principal de Electron (ventana + IPC guardar PNG)
-  preload/index.ts       Puente seguro (contextBridge) para el guardado nativo
+  main/index.ts          Proceso principal de Electron (ventana + IPC de PNG y planillas)
+  preload/index.ts       Puente seguro (contextBridge) para PNG y planillas
   renderer/
     index.html
     src/
@@ -139,6 +156,7 @@ src/
         quantize.ts      Extracción de paleta (median cut + k-means en Lab)
         image.ts         Carga de archivo y reescalado a ImageData
         grid.ts          Modelo de cuadrícula, resize, margen, flood fill, auto-boceto, selección
+        templates.ts     Lectura/guardado de planillas y validación del formato
       styles.css
 electron.vite.config.ts
 package.json

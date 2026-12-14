@@ -13,5 +13,8 @@ contextBridge.exposeInMainWorld('appInfo', {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   savePng: (dataUrl: string, defaultName: string): Promise<{ saved: boolean; filePath?: string }> =>
-    ipcRenderer.invoke('dialog:savePng', dataUrl, defaultName)
+    ipcRenderer.invoke('dialog:savePng', dataUrl, defaultName),
+  loadTemplates: (): Promise<unknown[]> => ipcRenderer.invoke('templates:load'),
+  saveTemplates: (templates: unknown[]): Promise<{ saved: boolean }> =>
+    ipcRenderer.invoke('templates:save', templates)
 })

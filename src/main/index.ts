@@ -1,6 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { writeFile } from 'fs/promises'
+import { readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
+
+// Keep the userData folder stable between dev and the packaged app, so the
+// template library is the same in both.
+app.setName('Pixel Art Studio')
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -54,6 +58,32 @@ ipcMain.handle(
     const base64 = dataUrl.replace(/^data:image\/png;base64,/, '')
     await writeFile(filePath, Buffer.from(base64, 'base64'))
     return { saved: true, filePath }
+  }
+)
+
+// ---------- Reusable templates (planillas) ----------
+
+function templatesPath(): string {
+  return join(app.getPath('userData'), 'templates.json')
+}
+
+ipcMain.handle('templates:load', async (): Promise<unknown[]> => {
+  try {
+    const raw = await readFile(templatesPath(), 'utf8')
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    // No file yet (or unreadable): start with an empty library.
+    return []
+  }
+})
+
+ipcMain.handle(
+  'templates:save',
+  async (_event, templates: unknown): Promise<{ saved: boolean }> => {
+    const list = Array.isArray(templates) ? templates : []
+    await writeFile(templatesPath(), JSON.stringify(list), 'utf8')
+    return { saved: true }
   }
 )
 

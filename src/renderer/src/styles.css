@@ -456,6 +456,15 @@ body {
   background: rgba(56, 225, 255, 0.1);
 }
 
+.chip.danger {
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.chip.danger:hover:not(:disabled) {
+  background: #241722;
+}
+
 .field {
   display: flex;
   align-items: center;
@@ -747,4 +756,52 @@ input[type='range']:disabled {
   color: #ffc978;
   border-left: 2px solid #ffc978;
   padding-left: 8px;
+}
+
+/* ---------- Templates (planillas) ---------- */
+.input.template-name {
+  width: 100%;
+  text-align: left;
+}
+
+.template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.template-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.template-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.template-name-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.template-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.template-actions {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
 }

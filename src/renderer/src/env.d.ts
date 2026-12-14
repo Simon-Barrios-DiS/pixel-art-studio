@@ -1,3 +1,5 @@
+import type { SavedTemplate } from './lib/templates'
+
 export {}
 
 declare global {
@@ -13,6 +15,8 @@ declare global {
     }
     electronAPI?: {
       savePng: (dataUrl: string, defaultName: string) => Promise<SavePngResult>
+      loadTemplates: () => Promise<SavedTemplate[]>
+      saveTemplates: (templates: SavedTemplate[]) => Promise<{ saved: boolean }>
     }
   }
 }

@@ -12,6 +12,7 @@ import {
 import {
   autoFillFromImage,
   createGrid,
+  EMPTY,
   floodFill,
   gridsEqual,
   liftSelection,
@@ -24,6 +25,7 @@ import {
 } from './lib/grid'
 import { imageDataFromImage, loadImageFromFile } from './lib/image'
 import { extractPalette } from './lib/quantize'
+import { loadTemplates, persistTemplates, type SavedTemplate } from './lib/templates'
 
 const DEFAULT_PALETTE = [
   '#1a1c2c',
@@ -95,6 +97,68 @@ function remapCells(cells: Int16Array, mapping: number[]): Int16Array {
     }
   }
   return next
+}
+
+// Distinct, easy-to-spot colors used when the photo yielded fewer than 16 colors.
+const EXTRA_COLORS = [
+  '#ff00ff',
+  '#00ffff',
+  '#ffff00',
+  '#ff0000',
+  '#00ff00',
+  '#0000ff',
+  '#ff8800',
+  '#8800ff',
+  '#00ff88',
+  '#ff0088',
+  '#88ff00',
+  '#0088ff',
+  '#ff4444',
+  '#44ff44',
+  '#4444ff',
+  '#ffff88',
+  '#88ffff',
+  '#ff88ff',
+  '#884400',
+  '#004488'
+]
+
+function nextPaletteColor(palette: string[]): string {
+  const used = new Set(palette.map((hex) => hex.toLowerCase()))
+  for (const candidate of EXTRA_COLORS) {
+    if (!used.has(candidate)) return candidate
+  }
+  // Extremely unlikely (palette < 16), but keep the invariant if it happens.
+  let i = 1
+  while (i < 4096) {
+    const hex = `#${((i * 2654435761) >>> 0).toString(16).padStart(8, '0').slice(0, 6)}`
+    if (!used.has(hex)) return hex
+    i++
+  }
+  return '#808080'
+}
+
+/** Maps each color of a saved template to the closest color of the current palette. */
+function mapTemplatePalette(source: string[], target: string[]): number[] {
+  if (target.length === 0) return source.map(() => -1)
+  const targetLab = target.map((hex) => {
+    const [r, g, b] = hexToRgb(hex)
+    return rgbToLab(r, g, b)
+  })
+  return source.map((hex) => {
+    const [r, g, b] = hexToRgb(hex)
+    const lab = rgbToLab(r, g, b)
+    let best = 0
+    let bestDistance = Infinity
+    for (let i = 0; i < targetLab.length; i++) {
+      const distance = labDistanceSq(lab, targetLab[i])
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = i
+      }
+    }
+    return best
+  })
 }
 
 interface DimensionFieldProps {
@@ -237,6 +301,8 @@ export default function App(): React.JSX.Element {
   const [palette, setPalette] = useState<string[]>(() => sortPaletteByHex(DEFAULT_PALETTE))
   const [selectedColor, setSelectedColor] = useState(0)
   const [imageSwatches, setImageSwatches] = useState<string[]>([])
+  const [templates, setTemplates] = useState<SavedTemplate[]>([])
+  const [templateName, setTemplateName] = useState('')
   const [tool, setTool] = useState<Tool>('paint')
   const [photo, setPhoto] = useState<PhotoState | null>(null)
   const [photoPick, setPhotoPick] = useState(false)
@@ -252,6 +318,16 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     return () => {
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void loadTemplates().then((list) => {
+      if (!cancelled) setTemplates(list)
+    })
+    return () => {
+      cancelled = true
     }
   }, [])
 
@@ -493,6 +569,30 @@ export default function App(): React.JSX.Element {
     )
   }
 
+  const handleAddColor = (): void => {
+    if (floating || palette.length >= PALETTE_SIZE) return
+    const color = nextPaletteColor(palette)
+    const before = snapshot()
+    const next = [...palette, color]
+
+    let finalPalette = next
+    let mapping = next.map((_, index) => index)
+    if (paletteSort === 'hex') {
+      finalPalette = sortPaletteByHex(next)
+      mapping = buildPaletteMapping(next, finalPalette)
+    }
+
+    cellsRef.current = remapCells(cellsRef.current, mapping)
+    const newIndex = mapping[next.length - 1]
+    setPalette(finalPalette)
+    setSelectedColor(newIndex >= 0 ? newIndex : finalPalette.length - 1)
+    pushUndo(before)
+    bump()
+    setStatus(
+      `Color ${color} añadido (${finalPalette.length}/${PALETTE_SIZE}). Edítalo en el selector de color.`
+    )
+  }
+
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -579,6 +679,96 @@ export default function App(): React.JSX.Element {
     pushUndo(before)
     bump()
     setStatus('Dibujo vaciado.')
+  }
+
+  const handleSaveTemplate = async (): Promise<void> => {
+    if (floating) return
+    const totalCols = totalOf(dims.cols, margin)
+    const cells: number[] = []
+    let painted = false
+    for (let y = 0; y < dims.rows; y++) {
+      for (let x = 0; x < dims.cols; x++) {
+        const value = cellsRef.current[(y + margin) * totalCols + (x + margin)]
+        cells.push(value)
+        if (value >= 0) painted = true
+      }
+    }
+    if (!painted) {
+      setStatus('No hay dibujo que guardar como planilla.')
+      return
+    }
+
+    const name = templateName.trim() || `Planilla ${templates.length + 1}`
+    const template: SavedTemplate = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      cols: dims.cols,
+      rows: dims.rows,
+      palette: palette.slice(),
+      cells,
+      createdAt: Date.now()
+    }
+    const next = [template, ...templates]
+    setTemplates(next)
+    setTemplateName('')
+    const saved = await persistTemplates(next)
+    setStatus(
+      saved
+        ? `Planilla "${name}" guardada (${dims.cols}×${dims.rows}).`
+        : 'La planilla quedó en esta sesión, pero no se pudo escribir en disco.'
+    )
+  }
+
+  const handleLoadTemplate = (template: SavedTemplate): void => {
+    if (floating) return
+    const cols = Math.max(MIN_DIM, Math.min(MAX_DIM, template.cols))
+    const rows = Math.max(MIN_DIM, Math.min(MAX_DIM, template.rows))
+    const totalCols = totalOf(cols, margin)
+    const totalRows = totalOf(rows, margin)
+    const sameSize = cols === dims.cols && rows === dims.rows
+    const before = snapshot()
+    const surface = sameSize ? cellsRef.current.slice() : createGrid(totalCols, totalRows)
+
+    // Replace the inner drawing; if the size changed the margin was reset too.
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        surface[(y + margin) * totalCols + (x + margin)] = EMPTY
+      }
+    }
+
+    const mapping = mapTemplatePalette(template.palette, palette)
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const value = template.cells[y * template.cols + x]
+        if (typeof value !== 'number' || value < 0) continue
+        const mapped =
+          value < mapping.length ? mapping[value] : Math.min(value, palette.length - 1)
+        if (mapped < 0) continue
+        surface[(y + margin) * totalCols + (x + margin)] = mapped
+      }
+    }
+
+    cellsRef.current = surface
+    setDims({ cols, rows })
+    pushUndo(before)
+    bump()
+    setStatus(
+      `Planilla "${template.name}" cargada${sameSize ? '' : ` (${cols}×${rows}; el margen se reinició)`}.`
+    )
+  }
+
+  const handleDeleteTemplate = async (id: string): Promise<void> => {
+    const template = templates.find((t) => t.id === id)
+    if (!template) return
+    if (!window.confirm(`¿Borrar la planilla "${template.name}"?`)) return
+    const next = templates.filter((t) => t.id !== id)
+    setTemplates(next)
+    const saved = await persistTemplates(next)
+    setStatus(
+      saved
+        ? `Planilla "${template.name}" eliminada.`
+        : 'Planilla eliminada de esta sesión, pero no se pudo escribir en disco.'
+    )
   }
 
   const handleLiftSelection = (mask: Uint8Array): void => {
@@ -814,7 +1004,9 @@ export default function App(): React.JSX.Element {
           </section>
 
           <section className="section">
-            <h2>Paleta ({palette.length})</h2>
+            <h2>
+              Paleta ({palette.length}/{PALETTE_SIZE})
+            </h2>
             <div className="palette">
               {palette.map((hex, index) => (
                 <button
@@ -831,6 +1023,19 @@ export default function App(): React.JSX.Element {
                 </button>
               ))}
             </div>
+
+            {palette.length < PALETTE_SIZE && (
+              <>
+                <button className="btn wide" onClick={handleAddColor} disabled={!!floating}>
+                  Añadir color ({PALETTE_SIZE - palette.length} restante
+                  {PALETTE_SIZE - palette.length === 1 ? '' : 's'})
+                </button>
+                <p className="hint">
+                  Esta foto no usó todos los colores. Añade los que necesites y edítalos en el
+                  selector de abajo.
+                </p>
+              </>
+            )}
 
             <div className="color-editor">
               <div className="color-editor-head">
@@ -1007,6 +1212,66 @@ export default function App(): React.JSX.Element {
             <button className="btn wide danger" onClick={handleClear} disabled={!!floating}>
               Vaciar dibujo
             </button>
+          </section>
+
+          <section className="section">
+            <h2>Planillas</h2>
+            <input
+              className="input template-name"
+              type="text"
+              placeholder="Nombre de la planilla"
+              value={templateName}
+              onChange={(e) => setTemplateName(e.target.value)}
+              disabled={!!floating}
+            />
+            <button
+              className="btn wide"
+              onClick={() => void handleSaveTemplate()}
+              disabled={!!floating}
+            >
+              Guardar dibujo como planilla
+            </button>
+
+            {templates.length === 0 ? (
+              <p className="hint">
+                Guarda el dibujo actual y reutilízalo como base para otras fotos.
+              </p>
+            ) : (
+              <div className="template-list">
+                {templates.map((template) => (
+                  <div className="template-item" key={template.id}>
+                    <div className="template-info">
+                      <span className="template-name-label">{template.name}</span>
+                      <span className="template-meta">
+                        {template.cols}×{template.rows}
+                      </span>
+                    </div>
+                    <div className="template-actions">
+                      <button
+                        className="chip"
+                        onClick={() => handleLoadTemplate(template)}
+                        disabled={!!floating}
+                      >
+                        Cargar
+                      </button>
+                      <button
+                        className="chip danger"
+                        onClick={() => void handleDeleteTemplate(template.id)}
+                        disabled={!!floating}
+                        title="Borrar planilla"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <p className="hint">
+              Se guardan en tu equipo. Al cargar una planilla, sus colores se adaptan a la paleta
+              actual.
+            </p>
           </section>
 
           <section className="section">

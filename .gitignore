@@ -5,3 +5,6 @@ dist/
 *.log
 .DS_Store
 .vite/
+
+# Local-only draft; must never be committed.
+LINKEDIN_POST.md
